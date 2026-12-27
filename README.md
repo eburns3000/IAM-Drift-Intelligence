@@ -150,7 +150,7 @@ AI is used for enrichment, not decision-making.
 
 **Architecture:**
 - Model-agnostic `AIProvider` interface — same pattern across this portfolio
-- Current provider: Anthropic `claude-sonnet-4-20250514`
+- Current provider: Anthropic `claude-sonnet-5-6`
 - Swap path: implement `BedrockProvider`, set `AI_PROVIDER=bedrock` — no handler or frontend changes required
 
 **Key principle:** AI augments analysis — it does not replace deterministic security logic.

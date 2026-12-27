@@ -4,7 +4,7 @@
  * Implements AIProvider using the Anthropic API directly.
  * Swap path: implement BedrockProvider, set AI_PROVIDER=bedrock.
  *
- * Model: claude-sonnet-4-20250514
+ * Model: claude-sonnet-5-6
  * All responses are strict JSON — no markdown, no preamble.
  */
 
@@ -17,6 +17,33 @@ import {
   ExecutiveSummaryOutput,
 } from './types';
 import { PolicyDocument } from '../../types';
+
+// ─── Response handling ────────────────────────────────────────────────────────
+
+/** Room for the model's thinking as well as the JSON answer: both count toward max_tokens. */
+const MAX_TOKENS = 8000;
+
+/**
+ * Low effort keeps replies inside API Gateway's 30-second limit.
+ * Cast because this SDK version's types predate output_config; the field is sent unchanged.
+ */
+const EFFORT = { output_config: { effort: 'low' } } as Record<string, unknown>;
+
+/**
+ * Return the text of a completed reply.
+ * Current models may put a thinking block first, so blocks are read by type, not position.
+ */
+export function readReplyText(response: { stop_reason: string | null; content: Array<{ type: string }> }): string {
+  if (response.stop_reason !== 'end_turn') {
+    throw new Error(`Claude did not finish its answer (stop_reason: ${response.stop_reason})`);
+  }
+  const text = response.content
+    .filter((b): b is { type: 'text'; text: string } => b.type === 'text')
+    .map((b) => b.text)
+    .join('');
+  if (!text) throw new Error('Claude returned no text');
+  return text.trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
+}
 
 // ─── System Prompts ───────────────────────────────────────────────────────────
 
@@ -58,7 +85,7 @@ export class AnthropicProvider implements AIProvider {
     this.client = new Anthropic({
       apiKey: process.env.ANTHROPIC_API_KEY,
     });
-    this.modelId = process.env.ANTHROPIC_MODEL || 'claude-sonnet-4-20250514';
+    this.modelId = process.env.ANTHROPIC_MODEL || 'claude-sonnet-5-6';
   }
 
   async generateRemediationBundle(
@@ -104,12 +131,13 @@ Output this exact JSON structure (no markdown, no explanation):
 
     const response = await this.client.messages.create({
       model: this.modelId,
-      max_tokens: 4096,
+      max_tokens: MAX_TOKENS,
+      ...EFFORT,
       system: REMEDIATION_SYSTEM_PROMPT,
       messages: [{ role: 'user', content: prompt }],
     });
 
-    const rawText = extractText(response.content);
+    const rawText = readReplyText(response);
     const parsed = parseJsonResponse<RemediationBundleOutput>(rawText);
 
     // Validate and normalise the proposed_policy
@@ -187,24 +215,18 @@ Output this exact JSON structure (no markdown, no explanation):
 
     const response = await this.client.messages.create({
       model: this.modelId,
-      max_tokens: 2048,
+      max_tokens: MAX_TOKENS,
+      ...EFFORT,
       system: EXECUTIVE_SYSTEM_PROMPT,
       messages: [{ role: 'user', content: prompt }],
     });
 
-    const rawText = extractText(response.content);
+    const rawText = readReplyText(response);
     return parseJsonResponse<ExecutiveSummaryOutput>(rawText);
   }
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function extractText(content: Anthropic.Messages.ContentBlock[]): string {
-  return content
-    .filter((b): b is Anthropic.Messages.TextBlock => b.type === 'text')
-    .map((b) => b.text)
-    .join('');
-}
 
 function parseJsonResponse<T>(raw: string): T {
   // Strip any accidental markdown code fences
