@@ -50,7 +50,7 @@ Globals:
         STORAGE_BACKEND: dynamodb
         AI_PROVIDER: anthropic
         ANTHROPIC_API_KEY: !Ref AnthropicApiKeyParam
-        ANTHROPIC_MODEL: claude-sonnet-4-20250514
+        ANTHROPIC_MODEL: claude-sonnet-5-6
         DYNAMODB_TABLE_FINDINGS: !Ref FindingsTable
         DYNAMODB_TABLE_SCANS: !Ref ScansTable
         DYNAMODB_TABLE_ACCOUNTS: !Ref AccountsTable
